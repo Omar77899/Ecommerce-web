@@ -3,16 +3,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 from .models import User, EmailOTP, Address
-from .serializers import (
-    RegisterSerializer,
-    LoginSerializer,
-    OTPSerializer,
-    EmailSerializer,
-    ResetPasswordSerializer,
-    ChangePasswordSerializer,
-    ProfileSerializer,
-    AddressSerializer,
-)
+from .serializers import *
 from .services import create_and_send_otp
 
 
