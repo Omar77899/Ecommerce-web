@@ -1,6 +1,51 @@
-from django.urls import path  # noqa: F401
+from django.urls import path
 
-app_name = "orders"
+from apps.orders.views import (
+    PlaceOrderView,
+    MyOrderListView,
+    OrderDetailView,
+    CancelOrderView,
+    AdminOrderListView,
+    AdminOrderStatusUpdateView,
+)
 
-# Endpoints are added in a later step.
-urlpatterns = []
+
+urlpatterns = [
+    # Customer
+    path(
+        "orders/place/",
+        PlaceOrderView.as_view(),
+        name="place-order",
+    ),
+
+    path(
+        "orders/",
+        MyOrderListView.as_view(),
+        name="my-orders",
+    ),
+
+    path(
+        "orders/<int:pk>/",
+        OrderDetailView.as_view(),
+        name="order-detail",
+    ),
+
+    path(
+        "orders/<int:pk>/cancel/",
+        CancelOrderView.as_view(),
+        name="cancel-order",
+    ),
+
+    # Admin
+    path(
+        "admin/orders/",
+        AdminOrderListView.as_view(),
+        name="admin-order-list",
+    ),
+
+    path(
+        "admin/orders/<int:pk>/status/",
+        AdminOrderStatusUpdateView.as_view(),
+        name="admin-order-status-update",
+    ),
+]

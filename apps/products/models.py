@@ -170,3 +170,29 @@ class ProductAttributeValue(TimeStampedModel):
                 name="unique_product_attribute_value"
             )
         ]
+
+
+
+class StockHistory(TimeStampedModel):
+    """Audit trail for manual and order-related stock changes."""
+
+    class MovementType(models.TextChoices):
+        IN = "in", "Stock In"
+        OUT = "out", "Stock Out"
+        SALE = "sale", "Sale"
+        RETURN = "return", "Return"
+        ADJUSTMENT = "adjustment", "Adjustment"
+
+    variant = models.ForeignKey(
+        ProductVariant,
+        on_delete=models.PROTECT,
+        related_name="stock_history",
+    )
+    movement_type = models.CharField(max_length=20, choices=MovementType.choices)
+    quantity = models.PositiveIntegerField()
+    previous_stock = models.PositiveIntegerField()
+    new_stock = models.PositiveIntegerField()
+    note = models.CharField(max_length=255, blank=True)
+
+    def __str__(self):
+        return f"{self.variant.sku}: {self.movement_type} {self.quantity}"

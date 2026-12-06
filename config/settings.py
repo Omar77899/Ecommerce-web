@@ -151,7 +151,7 @@ USE_TZ = True  # dates are stored in UTC, shown in Asia/Dhaka in admin
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
-MEDIA_URL = "media/"
+MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
 

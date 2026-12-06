@@ -4,7 +4,7 @@ from django.shortcuts import get_object_or_404
 from rest_framework import generics
 from rest_framework.permissions import AllowAny, IsAdminUser
 from rest_framework.exceptions import ValidationError
-
+from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from .models import *
 from .serializers import *
 from .permissions import IsAdminOrReadOnly
@@ -225,3 +225,42 @@ class CategoryAttributeDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = CategoryAttribute.objects.all()
     serializer_class = CategoryAttributeSerializer
     permission_classes = [IsAdminOrReadOnly]
+
+
+# --------------------------------------------------
+# Product Image Upload
+# --------------------------------------------------
+class ProductImageListCreateView(generics.ListCreateAPIView):
+    serializer_class = ProductImageSerializer
+    permission_classes = [IsAdminOrReadOnly]
+
+    parser_classes = [
+        MultiPartParser,
+        FormParser,
+        JSONParser,
+    ]
+
+    def get_queryset(self):
+        return ProductImage.objects.filter(
+            product_id=self.kwargs["product_id"]
+        )
+
+    def perform_create(self, serializer):
+        product = get_object_or_404(
+            Product,
+            pk=self.kwargs["product_id"]
+        )
+
+        serializer.save(product=product)
+
+
+class ProductImageDetailView(generics.RetrieveUpdateDestroyAPIView):
+    queryset = ProductImage.objects.select_related("product")
+    serializer_class = ProductImageSerializer
+    permission_classes = [IsAdminOrReadOnly]
+
+    parser_classes = [
+        MultiPartParser,
+        FormParser,
+        JSONParser,
+    ]

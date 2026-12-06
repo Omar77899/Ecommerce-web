@@ -2,11 +2,13 @@
 from django.urls import path
 
 from .views import *
+from .stock_views import StockAdjustmentView
 
 
 app_name = "products"
 
 urlpatterns = [
+    path("stock/adjust/", StockAdjustmentView.as_view(), name="stock-adjust"),
 
     # Categories
     path(
@@ -66,5 +68,16 @@ urlpatterns = [
         "category-attributes/<int:pk>/",
         CategoryAttributeDetailView.as_view(),
         name="category-attribute-detail"
+    ),
+    path(
+        "products/<int:product_id>/images/",
+        ProductImageListCreateView.as_view(),
+        name="product-image-list-create"
+    ),
+
+    path(
+        "images/<int:pk>/",
+        ProductImageDetailView.as_view(),
+        name="product-image-detail"
     ),
 ]

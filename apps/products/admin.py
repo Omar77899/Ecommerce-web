@@ -8,6 +8,7 @@ from .models import (
     Attribute,
     CategoryAttribute,
     ProductAttributeValue,
+    StockHistory,
 )
 
 
@@ -19,6 +20,7 @@ class ProductImageInline(admin.TabularInline):
 class ProductVariantInline(admin.TabularInline):
     model = ProductVariant
     extra = 1
+    readonly_fields = ("stock",)
 
 
 class CategoryAttributeInline(admin.TabularInline):
@@ -60,6 +62,7 @@ class ProductVariantAdmin(admin.ModelAdmin):
     )
     list_filter = ("is_active", "is_default")
     search_fields = ("sku", "product__name")
+    readonly_fields = ("stock",)
 
 
 @admin.register(Attribute)
@@ -83,3 +86,11 @@ class CategoryAttributeAdmin(admin.ModelAdmin):
 class ProductAttributeValueAdmin(admin.ModelAdmin):
     list_display = ("product", "attribute", "value")
     search_fields = ("product__name", "attribute__name")
+
+
+@admin.register(StockHistory)
+class StockHistoryAdmin(admin.ModelAdmin):
+    list_display = ("variant", "movement_type", "quantity", "previous_stock", "new_stock", "created_at")
+    list_filter = ("movement_type", "created_at")
+    search_fields = ("variant__sku", "variant__product__name", "note")
+    readonly_fields = ("variant", "movement_type", "quantity", "previous_stock", "new_stock", "note", "created_at", "updated_at")

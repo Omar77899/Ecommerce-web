@@ -1,16 +1,7 @@
 
 from django.db import transaction
 from rest_framework import serializers
-
-from .models import (
-    Category,
-    Product,
-    ProductImage,
-    ProductVariant,
-    Attribute,
-    CategoryAttribute,
-    ProductAttributeValue,
-)
+from .models import *
 
 
 # --------------------------------------------------
@@ -35,16 +26,48 @@ class CategorySerializer(serializers.ModelSerializer):
 # --------------------------------------------------
 
 class ProductImageSerializer(serializers.ModelSerializer):
-
     class Meta:
         model = ProductImage
         fields = [
             "id",
+            "product",
             "image",
             "alt_text",
             "is_primary",
+            "created_at",
+            "updated_at",
         ]
-        read_only_fields = fields
+
+        read_only_fields = [
+            "id",
+            "product",
+            "created_at",
+            "updated_at",
+        ]
+
+    def create(self, validated_data):
+        with transaction.atomic():
+
+            if validated_data.get("is_primary", False):
+                ProductImage.objects.filter(
+                    product=validated_data["product"],
+                    is_primary=True
+                ).update(is_primary=False)
+
+            return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        with transaction.atomic():
+
+            if validated_data.get("is_primary", instance.is_primary):
+                ProductImage.objects.filter(
+                    product=instance.product,
+                    is_primary=True
+                ).exclude(
+                    pk=instance.pk
+                ).update(is_primary=False)
+
+            return super().update(instance, validated_data)
 
 
 # --------------------------------------------------
@@ -120,25 +143,39 @@ class ProductAttributeValueSerializer(serializers.ModelSerializer):
             "attribute_name",
             "value",
         ]
+        read_only_fields = ["id", "attribute_name"]
 
     def validate(self, attrs):
-        product = self.context.get("product")
-
         attribute = attrs.get(
             "attribute",
             getattr(self.instance, "attribute", None)
         )
+        value = attrs.get("value", getattr(self.instance, "value", None))
 
-        if product and attribute:
-            allowed = CategoryAttribute.objects.filter(
-                category=product.category,
-                attribute=attribute
-            ).exists()
+        if attribute and value is not None:
+            data_type = attribute.data_type
 
-            if not allowed:
-                raise serializers.ValidationError(
-                    "This attribute is not allowed for this category."
-                )
+            if data_type == "number":
+                try:
+                    from decimal import Decimal, InvalidOperation
+                    number = Decimal(str(value))
+                    if not number.is_finite():
+                        raise InvalidOperation
+                except (InvalidOperation, ValueError):
+                    raise serializers.ValidationError({
+                        "value": f"{attribute.name} must be a valid number."
+                    })
+
+            elif data_type == "boolean":
+                normalized = str(value).strip().lower()
+                if normalized not in ["true", "false"]:
+                    raise serializers.ValidationError({
+                        "value": f"{attribute.name} must be true or false."
+                    })
+                attrs["value"] = normalized
+
+            elif data_type == "text":
+                attrs["value"] = str(value)
 
         return attrs
 
@@ -209,51 +246,85 @@ class ProductWriteSerializer(serializers.ModelSerializer):
             "status",
             "attribute_values",
         ]
+        read_only_fields = ["id"]
 
-    def validate_attribute_values(self, values):
-        product = self.instance
-
-        category = self.initial_data.get(
+    def validate(self, attrs):
+        category = attrs.get(
             "category",
-            product.category_id if product else None
+            self.instance.category if self.instance else None
         )
+        attributes = attrs.get("attribute_values", None)
 
-        if category:
-            allowed_attributes = set(
+        # On create, validate the submitted values (empty list if omitted).
+        # On update, omitted attribute_values means keep existing values.
+        if self.instance is None:
+            attributes_to_check = attributes or []
+        elif attributes is not None:
+            attributes_to_check = attributes
+        elif category != self.instance.category:
+            raise serializers.ValidationError({
+                "attribute_values": (
+                    "Provide attribute_values when changing the product category."
+                )
+            })
+        else:
+            attributes_to_check = None
+
+        if attributes_to_check is not None:
+            allowed_ids = set(
                 CategoryAttribute.objects.filter(
-                    category_id=category
+                    category=category
                 ).values_list("attribute_id", flat=True)
             )
 
-            submitted_attributes = [
-                item["attribute"].id for item in values
+            submitted_ids = [
+                item["attribute"].id for item in attributes_to_check
             ]
 
-            if len(submitted_attributes) != len(set(submitted_attributes)):
-                raise serializers.ValidationError(
-                    "Duplicate attributes are not allowed."
-                )
+            if len(submitted_ids) != len(set(submitted_ids)):
+                raise serializers.ValidationError({
+                    "attribute_values": "Duplicate attributes are not allowed."
+                })
 
-            for attribute_id in submitted_attributes:
-                if attribute_id not in allowed_attributes:
-                    raise serializers.ValidationError(
-                        "An attribute does not belong to this category."
+            invalid_ids = set(submitted_ids) - allowed_ids
+            if invalid_ids:
+                raise serializers.ValidationError({
+                    "attribute_values": (
+                        "One or more attributes are not assigned to this category."
                     )
+                })
 
-        return values
+            required_ids = set(
+                CategoryAttribute.objects.filter(
+                    category=category,
+                    is_required=True
+                ).values_list("attribute_id", flat=True)
+            )
+            missing_ids = required_ids - set(submitted_ids)
+
+            if missing_ids:
+                missing_names = list(
+                    Attribute.objects.filter(id__in=missing_ids)
+                    .order_by("name")
+                    .values_list("name", flat=True)
+                )
+                raise serializers.ValidationError({
+                    "attribute_values": {
+                        "missing_required_attributes": missing_names
+                    }
+                })
+
+        return attrs
 
     @transaction.atomic
     def create(self, validated_data):
         attributes = validated_data.pop("attribute_values", [])
-
         product = Product.objects.create(**validated_data)
 
-        for item in attributes:
-            ProductAttributeValue.objects.create(
-                product=product,
-                **item
-            )
-
+        ProductAttributeValue.objects.bulk_create([
+            ProductAttributeValue(product=product, **item)
+            for item in attributes
+        ])
         return product
 
     @transaction.atomic
@@ -262,17 +333,14 @@ class ProductWriteSerializer(serializers.ModelSerializer):
 
         for key, value in validated_data.items():
             setattr(instance, key, value)
-
         instance.save()
 
         if attributes is not None:
             instance.attribute_values.all().delete()
-
-            for item in attributes:
-                ProductAttributeValue.objects.create(
-                    product=instance,
-                    **item
-                )
+            ProductAttributeValue.objects.bulk_create([
+                ProductAttributeValue(product=instance, **item)
+                for item in attributes
+            ])
 
         return instance
 
