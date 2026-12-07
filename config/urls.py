@@ -1,8 +1,7 @@
 """
 Root URL configuration.
 
-Every API route lives under /api/v1/. A future v2 would be a second
-include() block next to this one, leaving v1 clients untouched.
+Every API route lives under /api/v1/.
 """
 from django.conf import settings
 from django.conf.urls.static import static
@@ -10,11 +9,12 @@ from django.contrib import admin
 from django.urls import include, path
 
 api_v1_patterns = [
-    path("", include("apps.core.urls")),  # schema/ and docs/
+    path("", include("apps.core.urls")),
     path("", include("apps.accounts.urls")),
     path("", include("apps.products.urls")),
     path("", include("apps.cart.urls")),
     path("", include("apps.orders.urls")),
+    path("", include("apps.notifications.urls")),
 ]
 
 urlpatterns = [
@@ -25,6 +25,5 @@ urlpatterns = [
 if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
 
-# Unknown URLs and crashes return JSON, not Django's HTML pages.
 handler404 = "apps.core.views.json_not_found"
 handler500 = "apps.core.views.json_server_error"

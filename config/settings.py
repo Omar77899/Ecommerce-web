@@ -41,6 +41,7 @@ THIRD_PARTY_APPS = [
     "rest_framework_simplejwt.token_blacklist",  # logout + refresh rotation
     "django_filters",
     "drf_spectacular",
+    "channels",
 ]
 
 LOCAL_APPS = [
@@ -92,7 +93,13 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = "config.wsgi.application"
+ASGI_APPLICATION = "config.asgi.application"
 
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels.layers.InMemoryChannelLayer",
+    }
+}
 
 # ---------------------------------------------------------------------------
 # Database: Django's default SQLite

@@ -153,12 +153,12 @@ class ProductVariantListCreateView(generics.ListCreateAPIView):
         )
 
     def perform_create(self, serializer):
-        category = get_object_or_404(
-            Category,
-            pk=self.kwargs["category_id"]
+        product = get_object_or_404(
+            Product,
+            pk=self.kwargs["product_id"]
         )
 
-        serializer.save(category=category)
+        serializer.save(product=product)
 
 
 # --------------------------------------------------
