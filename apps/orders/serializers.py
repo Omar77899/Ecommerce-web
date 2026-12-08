@@ -1,6 +1,9 @@
+from django.conf import settings
 from rest_framework import serializers
 
+from apps.accounts.models import Address
 from apps.orders.models import Order, OrderItem
+from apps.payments.serializers import PaymentSerializer
 
 
 class OrderItemSerializer(serializers.ModelSerializer):
@@ -22,6 +25,8 @@ class OrderItemSerializer(serializers.ModelSerializer):
 class OrderSerializer(serializers.ModelSerializer):
 
     items = OrderItemSerializer(many=True, read_only=True)
+    # null for orders placed before payment methods existed
+    payment = PaymentSerializer(read_only=True, allow_null=True)
 
     class Meta:
         model = Order
@@ -31,12 +36,53 @@ class OrderSerializer(serializers.ModelSerializer):
             "status",
             "total_amount",
             "payment_status",
+            "payment_method",
+            "payment",
             "reservation_status",
             "reservation_expires_at",
+            "shipping_full_name",
+            "shipping_phone",
+            "shipping_address_line",
+            "shipping_city",
+            "shipping_postal_code",
             "items",
             "created_at",
             "updated_at",
         ]
+
+
+class PlaceOrderSerializer(serializers.Serializer):
+    payment_method = serializers.ChoiceField(choices=Order.PaymentMethod.choices)
+    address_id = serializers.IntegerField()
+
+    def validate(self, attrs):
+        user = self.context["request"].user
+        try:
+            attrs["address"] = Address.objects.get(pk=attrs["address_id"], user=user)
+        except Address.DoesNotExist:
+            raise serializers.ValidationError({"address_id": ["Address not found."]})
+
+        if attrs["payment_method"] == Order.PaymentMethod.COD:
+            if not user.is_verified:
+                raise serializers.ValidationError({
+                    "payment_method": ["Verify your account to use Cash on Delivery."]
+                })
+            open_cod = Order.objects.filter(
+                user=user,
+                payment_method=Order.PaymentMethod.COD,
+                payment__status="cod_pending",
+            ).exclude(status__in=[Order.Status.CANCELLED, Order.Status.EXPIRED]).count()
+            if open_cod >= settings.COD_MAX_ACTIVE_ORDERS:
+                raise serializers.ValidationError({
+                    "payment_method": [
+                        "You already have the maximum number of open Cash on Delivery orders."
+                    ]
+                })
+        elif not settings.BKASH_NUMBER:
+            raise serializers.ValidationError({
+                "payment_method": ["bKash payment is not available right now."]
+            })
+        return attrs
 
 
 class OrderStatusSerializer(serializers.ModelSerializer):
@@ -51,7 +97,9 @@ class OrderStatusSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 "This status is managed by the payment/reservation workflow."
             )
-        if order and order.payment_status != Order.PaymentStatus.PAID:
+        # COD orders are fulfilled before the cash is collected.
+        is_cod = order and order.payment_method == Order.PaymentMethod.COD
+        if order and not is_cod and order.payment_status != Order.PaymentStatus.PAID:
             raise serializers.ValidationError(
                 "An unpaid order cannot move to fulfillment."
             )

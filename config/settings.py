@@ -50,6 +50,7 @@ LOCAL_APPS = [
     "apps.products",
     "apps.cart",
     "apps.orders",
+    "apps.payments",
     "apps.notifications",
 ]
 
@@ -202,6 +203,7 @@ REST_FRAMEWORK = {
         "anon": "100/hour",
         "user": "1000/hour",
         "auth": "10/minute",
+        "payment": "20/hour",  # bKash TrxID submit endpoint
     },
     # Money as "1250.00" strings, never floats.
     "COERCE_DECIMAL_TO_STRING": True,
@@ -269,6 +271,31 @@ EMAIL_HOST_USER = config("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = config("EMAIL_HOST_PASSWORD", default="")
 EMAIL_USE_TLS = config("EMAIL_USE_TLS", default=True, cast=bool)
 DEFAULT_FROM_EMAIL = config("DEFAULT_FROM_EMAIL", default="no-reply@example.com")
+
+
+# Send notification emails in a background thread so the API response does
+# not wait for the SMTP server. Set to False to send inside the request.
+NOTIFICATION_EMAIL_ASYNC = config("NOTIFICATION_EMAIL_ASYNC", default=True, cast=bool)
+
+
+# ---------------------------------------------------------------------------
+# Payments (manual bKash + Cash on Delivery)
+# ---------------------------------------------------------------------------
+# The store's own bKash number that customers send money to.
+BKASH_NUMBER = config("BKASH_NUMBER", default="")
+# "personal" (Send Money) or "merchant" (Payment). Shown to the customer.
+BKASH_ACCOUNT_TYPE = config("BKASH_ACCOUNT_TYPE", default="personal")
+# Minutes the customer has to send money and submit the TrxID.
+BKASH_PAYMENT_WINDOW_MINUTES = config("BKASH_PAYMENT_WINDOW_MINUTES", default=30, cast=int)
+# Hours stock stays reserved after the TrxID is submitted, so the admin
+# has time to verify it.
+BKASH_REVIEW_HOURS = config("BKASH_REVIEW_HOURS", default=24, cast=int)
+# How many times a customer may submit a TrxID for one order.
+BKASH_MAX_ATTEMPTS = config("BKASH_MAX_ATTEMPTS", default=3, cast=int)
+# bKash TrxIDs are letters+digits, usually 10 characters.
+BKASH_TRX_REGEX = config("BKASH_TRX_REGEX", default=r"^[A-Z0-9]{8,12}$")
+# Max open Cash on Delivery orders per customer (fake-order protection).
+COD_MAX_ACTIVE_ORDERS = config("COD_MAX_ACTIVE_ORDERS", default=2, cast=int)
 
 
 # ---------------------------------------------------------------------------

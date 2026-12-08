@@ -12,6 +12,9 @@ class Notification(TimeStampedModel):
         ORDER_SHIPPED = "order_shipped", "Order Shipped"
         ORDER_DELIVERED = "order_delivered", "Order Delivered"
         ORDER_CANCELLED = "order_cancelled", "Order Cancelled"
+        PAYMENT_SUBMITTED = "payment_submitted", "Payment Submitted"
+        PAYMENT_APPROVED = "payment_approved", "Payment Approved"
+        PAYMENT_REJECTED = "payment_rejected", "Payment Rejected"
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,

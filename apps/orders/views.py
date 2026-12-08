@@ -1,73 +1,45 @@
-from decimal import Decimal
-
-from django.db import transaction
 from django.shortcuts import get_object_or_404
 
 from rest_framework import generics, status
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated, IsAdminUser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.cart.models import Cart
-from apps.orders.models import Order, OrderItem
-from apps.orders.serializers import OrderSerializer, OrderStatusSerializer
+from apps.orders.models import Order
+from apps.orders.serializers import (
+    OrderSerializer,
+    OrderStatusSerializer,
+    PlaceOrderSerializer,
+)
+from apps.orders.services import cancel_order_by_customer, place_order
 from apps.notifications.models import Notification
-from apps.notifications.services import create_order_notification
+from apps.notifications.services import create_order_notification, notify_after_commit
 
 
 class PlaceOrderView(APIView):
     permission_classes = [IsAuthenticated]
 
-    @transaction.atomic
     def post(self, request):
-        cart = get_object_or_404(
-            Cart.objects.prefetch_related("items__variant__product"),
-            user=request.user,
-        )
-        cart_items = list(cart.items.all())
+        serializer = PlaceOrderSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
 
-        if not cart_items:
+        order = place_order(
+            user=request.user,
+            payment_method=serializer.validated_data["payment_method"],
+            address=serializer.validated_data["address"],
+        )
+        if order is None:
             return Response(
                 {"error": "Your cart is empty."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        order = Order.objects.create(user=request.user)
-        total_amount = Decimal("0.00")
+        # Emails and websocket pushes run after the response-critical work.
+        notify_after_commit(order, Notification.Event.ORDER_PLACED)
 
-        for item in cart_items:
-            variant = item.variant
-            price = variant.price if variant.price is not None else variant.product.price
-            subtotal = price * item.quantity
-
-            OrderItem.objects.create(
-                order=order,
-                variant=variant,
-                product_name=variant.product.name,
-                variant_details=str(variant),
-                sku=variant.sku,
-                price=price,
-                quantity=item.quantity,
-                subtotal=subtotal,
-            )
-            total_amount += subtotal
-
-        order.total_amount = total_amount
-        order.save(update_fields=["total_amount", "updated_at"])
-        cart.items.all().delete()
-
-        # Send notification only after the order transaction commits.
-        transaction.on_commit(
-            lambda: create_order_notification(
-                order,
-                Notification.Event.ORDER_PLACED,
-            )
-        )
-
-        return Response(
-            OrderSerializer(order).data,
-            status=status.HTTP_201_CREATED,
-        )
+        order = Order.objects.select_related("payment").prefetch_related("items").get(pk=order.pk)
+        return Response(OrderSerializer(order).data, status=status.HTTP_201_CREATED)
 
 
 class MyOrderListView(generics.ListAPIView):
@@ -77,6 +49,7 @@ class MyOrderListView(generics.ListAPIView):
     def get_queryset(self):
         return (
             Order.objects.filter(user=self.request.user)
+            .select_related("payment")
             .prefetch_related("items")
             .order_by("-created_at")
         )
@@ -87,7 +60,7 @@ class OrderDetailView(generics.RetrieveAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        queryset = Order.objects.prefetch_related("items")
+        queryset = Order.objects.select_related("payment").prefetch_related("items")
         if self.request.user.is_staff:
             return queryset
         return queryset.filter(user=self.request.user)
@@ -99,29 +72,23 @@ class CancelOrderView(APIView):
     def post(self, request, pk):
         order = get_object_or_404(Order, pk=pk, user=request.user)
 
-        if order.status != Order.Status.PENDING:
-            return Response(
-                {"error": "Only pending orders can be cancelled."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        try:
+            order = cancel_order_by_customer(order)
+        except ValidationError as exc:
+            detail = exc.detail
+            message = str(detail[0]) if isinstance(detail, list) else str(detail)
+            if message == "This order can no longer be cancelled.":
+                message = "Only pending orders can be cancelled."
+            return Response({"error": message}, status=status.HTTP_400_BAD_REQUEST)
 
-        order.status = Order.Status.CANCELLED
-        order.save(update_fields=["status", "updated_at"])
-
-        create_order_notification(
-            order,
-            Notification.Event.ORDER_CANCELLED,
-        )
-
-        return Response(
-            OrderSerializer(order).data,
-            status=status.HTTP_200_OK,
-        )
+        notify_after_commit(order, Notification.Event.ORDER_CANCELLED)
+        order = Order.objects.select_related("payment").prefetch_related("items").get(pk=order.pk)
+        return Response(OrderSerializer(order).data, status=status.HTTP_200_OK)
 
 
 class AdminOrderListView(generics.ListAPIView):
     queryset = (
-        Order.objects.select_related("user")
+        Order.objects.select_related("user", "payment")
         .prefetch_related("items")
         .order_by("-created_at")
     )

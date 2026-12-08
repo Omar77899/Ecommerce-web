@@ -27,12 +27,18 @@ class OrderAdmin(admin.ModelAdmin):
         "order_number",
         "user",
         "status",
+        "payment_method",
+        "payment_status",
         "total_amount",
         "created_at",
     ]
 
+    list_select_related = ["user"]
+
     list_filter = [
         "status",
+        "payment_method",
+        "payment_status",
         "created_at",
     ]
 
@@ -45,6 +51,12 @@ class OrderAdmin(admin.ModelAdmin):
         "order_number",
         "user",
         "total_amount",
+        "payment_method",
+        "shipping_full_name",
+        "shipping_phone",
+        "shipping_address_line",
+        "shipping_city",
+        "shipping_postal_code",
         "created_at",
         "updated_at",
     ]

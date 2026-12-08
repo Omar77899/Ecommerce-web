@@ -63,6 +63,23 @@ class Order(TimeStampedModel):
     )
     reservation_expires_at = models.DateTimeField(null=True, blank=True)
 
+    class PaymentMethod(models.TextChoices):
+        BKASH = "bkash", "bKash"
+        COD = "cod", "Cash on Delivery"
+
+    # Blank for orders placed before payment methods existed.
+    payment_method = models.CharField(
+        max_length=10, choices=PaymentMethod.choices, blank=True, default=""
+    )
+
+    # Delivery address copied at checkout, so later address edits do not
+    # change an order that is already placed.
+    shipping_full_name = models.CharField(max_length=150, blank=True)
+    shipping_phone = models.CharField(max_length=20, blank=True)
+    shipping_address_line = models.CharField(max_length=255, blank=True)
+    shipping_city = models.CharField(max_length=100, blank=True)
+    shipping_postal_code = models.CharField(max_length=20, blank=True)
+
     def __str__(self):
         return str(self.order_number)
 

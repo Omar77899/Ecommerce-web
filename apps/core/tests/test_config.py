@@ -43,7 +43,7 @@ class JWTAuthenticationTests(APITestCase):
     def setUp(self):
         cache.clear()
         self.user = get_user_model().objects.create_user(
-            username="tester", email="tester@example.com", password="Str0ng!Pass"
+            email="tester@example.com", password="Str0ng!Pass"
         )
 
     def test_missing_token_returns_401_envelope(self):
